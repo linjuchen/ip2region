@@ -1,0 +1,22 @@
+ip2region PHP C extension
+Copyright 2026 linjuchen
+
+This product includes software developed by the following upstream projects:
+
+1. zoujingli/ip2region (https://github.com/zoujingli/Ip2Region)
+   Copyright (c) zoujingli, licensed under the Apache License, Version 2.0.
+   The PHP implementation (src/Ip2Region.php, src/ip2region/xdb/*.php) was
+   rewritten in C for this extension, and the bundled XDB v3 databases are
+   distributed with it.
+
+2. lionsoul2014/ip2region (https://github.com/lionsoul2014/ip2region)
+   Origin of the XDB v3 format and IP region data, licensed under the
+   Apache License, Version 2.0.
+
+This extension is a C rewrite and is not affiliated with the upstream authors.
+Modifications include: native XDB vector index binary search, IP parsing and
+RFC 5952 formatting, file/vectorIndex/content cache policies, process-level DB
+handle caching, zero-INI configuration with ./data lookup, UTF-8 path handling
+on Windows, and PHP 8.x argument info.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).

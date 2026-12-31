@@ -1,0 +1,46 @@
+# phpize / build artifacts
+/.libs/
+/Makefile
+/Makefile.fragments
+/Makefile.objects
+/configure
+/configure.ac
+/configure.js
+/config.log
+/config.nice
+/config.status
+/aclocal.m4
+/autom4te.cache/
+/build/
+/config.nice.bat
+/configure.bat
+/modules/
+/run-tests.php
+/x64/
+*.lo
+*.la
+*.obj
+*.dll
+*.so
+*.exp
+*.lib
+*.pdb
+
+# XDB databases (auto-downloaded by install.sh / attached to GitHub Release)
+/data/*.xdb
+
+# Test and local dev artifacts
+/tests/00*.php
+/tests/0*.diff
+/tests/0*.exp
+/tests/0*.log
+/tests/0*.out
+/tests/0*.sh
+/vendor/
+/.tmp*
+
+# IDE / OS
+/.idea/
+/.vscode/
+/.DS_Store
+/Thumbs.db

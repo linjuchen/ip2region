@@ -1,0 +1,47 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  linux:
+    name: PHP ${{ matrix.php }} (Linux)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.0', '8.1', '8.2', '8.3', '8.4']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          tools: phpize
+          coverage: none
+
+      - name: Prepare upstream library and XDB data
+        run: |
+          composer require --dev --no-interaction zoujingli/ip2region:^3.0
+          mkdir -p data
+          cp vendor/zoujingli/ip2region/db/ip2region_v4.xdb vendor/zoujingli/ip2region/db/ip2region_v6.xdb data/
+
+      - name: Compile and enable extension
+        run: |
+          phpize
+          ./configure
+          make -j$(nproc)
+          sudo make install
+          INI="$(php --ini | sed -n 's/^Loaded Configuration File: *//p')"
+          echo "extension=ip2region" | sudo tee -a "$INI"
+
+      - name: Run PHPT suite
+        run: NO_INTERACTION=1 make test
+
+      - name: Run upstream equivalence suite
+        run: php -d extension=ip2region tests/verify_equivalence.php

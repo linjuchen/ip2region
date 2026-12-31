@@ -1,0 +1,40 @@
+{
+    "name": "linjuchen/ip2region",
+    "version": "1.0.0",
+    "description": "PHP C extension for zoujingli/ip2region XDB v3 IPv4/IPv6 geolocation lookup",
+    "type": "php-ext",
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/linjuchen/ip2region",
+    "support": {
+        "issues": "https://github.com/linjuchen/ip2region/issues",
+        "source": "https://github.com/linjuchen/ip2region"
+    },
+    "authors": [
+        {
+            "name": "linjuchen",
+            "homepage": "https://github.com/linjuchen"
+        }
+    ],
+    "keywords": [
+        "php",
+        "php-extension",
+        "ip2region",
+        "ip",
+        "ipv4",
+        "ipv6",
+        "xdb",
+        "geolocation",
+        "geoip"
+    ],
+    "require": {
+        "php": "^8.0"
+    },
+    "replace": {
+        "ext-ip2region": "*"
+    },
+    "php-ext": {
+        "extension-name": "ip2region",
+        "support-zts": true,
+        "support-nts": true
+    }
+}

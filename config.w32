@@ -1,0 +1,9 @@
+// config.w32 for ip2region
+// Enabled by default; use --disable-ip2region to opt out.
+ARG_ENABLE("ip2region", "ip2region XDB v3 IPv4/IPv6 lookup support", "yes");
+
+if (PHP_IP2REGION != "no") {
+    EXTENSION("ip2region", "ip2region.c ip2region_xdb.c",
+              PHP_IP2REGION_SHARED, "/DZEND_ENABLE_STATIC_TSRMLS_CACHE=1");
+    AC_DEFINE("HAVE_IP2REGION", 1, "ip2region support enabled");
+}
