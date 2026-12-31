@@ -50,7 +50,10 @@ $o->isIPv6Supported(): bool;
 
 ### 过程函数
 
+所有过程函数内部走进程级 `content` 快路径，无需构造 PHP 对象，适合常驻内存高并发热路径。
+
 ```php
+ip2region(string $ip, string $method = 'simple'): string|array|null  // 兼容上游全局 helper；method: simple/search/memory/binary/btree
 ip2region_version(): string
 ip2region_simple(string $ip): ?string
 ip2region_search(string $ip): string
@@ -145,40 +148,48 @@ C:\path\to\ip2region\install.bat
 | `(new Ip2Region('content'))->simple($ip)` | 0.55 µs | 额外做简化格式拼接 |
 | `(new Ip2Region('vectorIndex'))->search($ip)` | 8.09 µs | 512KB 向量索引常驻，每次 2 次 fread |
 | `(new Ip2Region('file'))->search($ip)` | 10.94 µs | 每次 3 次 fread |
-| `ip2region_search($ip)` 过程函数 | 32.04 µs | 固定 `file` 策略且无对象缓存，**热路径不要用** |
+| `ip2region($ip)` / `ip2region_simple($ip)` / `ip2region_search($ip)` 过程函数 | **0.57 µs** | 进程级 `content` 快路径，无 PHP 对象创建与路径解析 |
+| `Ip2RegionLocator::simple($ip)` | 0.53 µs | 静态单例 + `content` 策略，推荐框架内热路径使用 |
 
 要点：
 
-1. **必须用 `content` 策略 + 复用同一个 `Ip2Region` 对象**。Hyperf worker 常驻内存，XDB 只在 worker 启动时加载一次，之后所有请求纯内存二分查找。
-2. **只部署需要的 XDB**：只查 IPv4 时 `data/` 只放 `ip2region_v4.xdb`；v6 仅在首次查 IPv6 时按需加载。
+1. **对象路径用 `content` 策略 + 复用同一个 `Ip2Region` 对象**；显式 `new Ip2Region()` 仍保持默认 `file` 策略不变。过程函数（含全局 `ip2region($ip, $method = 'simple')`）内部固定走 `content` 快路径，兼容上游 helper 签名，旧调用无需改动即可提速。
+2. **XDB 放在业务工作目录 `./data/`**：Hyperf 启动时工作目录通常是项目根目录；只查 IPv4 时只需 `ip2region_v4.xdb`，v6 按需加载。
 3. **WorkerStart 预热**：避免首个请求承担加载耗时；换库后需重启 worker（`content` 策略不会热重载）。
 
 ```php
-// app/Service/Ip2RegionLocator.php
-namespace App\Service;
+// app/Helper/Ip2RegionLocator.php
+namespace App\Helper;
 use Ip2Region;
 
 final class Ip2RegionLocator
 {
     private static ?Ip2Region $instance = null;
     public static function get(): Ip2Region { return self::$instance ??= new Ip2Region('content'); }
-    public static function warmup(): void { self::get(); }
+    public static function warmup(): void
+    {
+        $instance = self::get();
+        foreach (['0.0.0.0', '::1'] as $ip) {
+            try { $instance->simple($ip); } catch (\Throwable $e) {}
+        }
+    }
 }
 ```
 
-注册 WorkerStart 监听器预热 `Ip2RegionLocator::warmup()`，业务中：
+注册 `Hyperf\Framework\Event\BeforeWorkerStart` 监听器（Hyperf 3.x；2.x 用 `WorkerStart`）预热 `Ip2RegionLocator::warmup()`，并在 `config/autoload/dependencies.php` 绑定 `\Ip2Region::class => static fn () => \App\Helper\Ip2RegionLocator::get()`。业务中：
 
 ```php
 $ip = $request->server['remote_addr'] ?? '';
 $region = ip2region_get_ip_version($ip) !== 0
-    ? \App\Service\Ip2RegionLocator::get()->simple($ip)
+    ? \App\Helper\Ip2RegionLocator::simple($ip)
     : '';
+// 或直接使用 C 原生全局函数：ip2region($ip)
 ```
 
 ## 测试
 
 ```bash
-# 1) 编译后运行 PHPT（5 个用例）
+# 1) 编译后运行 PHPT（6 个用例）
 phpize && ./configure && make
 NO_INTERACTION=1 make test
 

@@ -27,6 +27,7 @@ PHP_MSHUTDOWN_FUNCTION(ip2region);
 PHP_RINIT_FUNCTION(ip2region);
 PHP_MINFO_FUNCTION(ip2region);
 
+PHP_FUNCTION(ip2region);
 PHP_FUNCTION(ip2region_version);
 PHP_FUNCTION(ip2region_simple);
 PHP_FUNCTION(ip2region_search);
@@ -47,6 +48,7 @@ ZEND_BEGIN_MODULE_GLOBALS(ip2region)
     void *dbs;              /* ip2region_db* dynamic array (persistent) */
     int   db_count;
     int   db_cap;
+    int   func_idx[2];      /* fast path for procedural API: IPv4 / IPv6 content db index */
 ZEND_END_MODULE_GLOBALS(ip2region)
 
 ZEND_EXTERN_MODULE_GLOBALS(ip2region)

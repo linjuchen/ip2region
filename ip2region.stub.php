@@ -47,6 +47,8 @@ final class Ip2Region
     public function isIPv6Supported(): bool {}
 }
 
+function ip2region(string $ip, string $method = "simple"): string|array|null {}
+
 function ip2region_version(): string {}
 
 function ip2region_simple(string $ip): ?string {}

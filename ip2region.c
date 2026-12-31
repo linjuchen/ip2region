@@ -244,27 +244,49 @@ static int ip2region_parse_or_throw(zend_string *zstr, unsigned char out[16])
 static char *ip2region_query(int version, const unsigned char *bytes, int len,
                              ip2region_object *obj, size_t *out_len)
 {
-    const char *policy = obj ? obj->cache_policy : "file";
+    const char *policy = obj ? obj->cache_policy : "content";
     const char *custom = NULL;
     ip2region_db *db = NULL;
     int slot = (version == 4) ? 0 : 1;
     char *region = NULL;
 
-    if (obj != NULL && obj->cached_idx[slot] >= 0 &&
-        obj->cached_idx[slot] < IP2REGION_G(db_count)) {
-        ip2region_db *arr = (ip2region_db *)IP2REGION_G(dbs);
-        ip2region_db *cand = &arr[obj->cached_idx[slot]];
-        if (cand->ip_version == version &&
-            cand->policy == ip2region_policy_id(policy)) {
-            db = cand;
+    if (obj == NULL) {
+        /* Procedural API (including hyperf / swoole resident workers):
+         * reuse a persistent content-mode db index, avoiding both PHP object
+         * construction and repeated ./data path resolution on every call. */
+        int fidx = IP2REGION_G(func_idx)[slot];
+        if (fidx >= 0 && fidx < IP2REGION_G(db_count)) {
+            ip2region_db *arr = (ip2region_db *)IP2REGION_G(dbs);
+            ip2region_db *cand = &arr[fidx];
+            if (cand->ip_version == version &&
+                cand->policy == IP2REGION_POLICY_CONTENT) {
+                db = cand;
+            }
         }
-    }
-    if (db == NULL) {
-        custom = (version == 4) ? (obj ? obj->db_path_v4 : NULL)
-                                : (obj ? obj->db_path_v6 : NULL);
-        db = ip2region_acquire_db(version, custom, policy);
-        if (db != NULL && obj != NULL) {
-            obj->cached_idx[slot] = (int)(db - (ip2region_db *)IP2REGION_G(dbs));
+        if (db == NULL) {
+            db = ip2region_acquire_db(version, NULL, policy);
+            if (db != NULL) {
+                IP2REGION_G(func_idx)[slot] =
+                    (int)(db - (ip2region_db *)IP2REGION_G(dbs));
+            }
+        }
+    } else {
+        if (obj->cached_idx[slot] >= 0 &&
+            obj->cached_idx[slot] < IP2REGION_G(db_count)) {
+            ip2region_db *arr = (ip2region_db *)IP2REGION_G(dbs);
+            ip2region_db *cand = &arr[obj->cached_idx[slot]];
+            if (cand->ip_version == version &&
+                cand->policy == ip2region_policy_id(policy)) {
+                db = cand;
+            }
+        }
+        if (db == NULL) {
+            custom = (version == 4) ? obj->db_path_v4 : obj->db_path_v6;
+            db = ip2region_acquire_db(version, custom, policy);
+            if (db != NULL) {
+                obj->cached_idx[slot] =
+                    (int)(db - (ip2region_db *)IP2REGION_G(dbs));
+            }
         }
     }
     if (db == NULL) return NULL;
@@ -733,6 +755,48 @@ ZEND_METHOD(Ip2Region, isIPv6Supported) { RETURN_TRUE; }
 /* procedural API                                                             */
 /* ------------------------------------------------------------------------- */
 
+PHP_FUNCTION(ip2region)
+{
+    zend_string *zstr, *method = NULL;
+    char *region;
+
+    ZEND_PARSE_PARAMETERS_START(1, 2)
+        Z_PARAM_STR(zstr)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_STR_OR_NULL(method)
+    ZEND_PARSE_PARAMETERS_END();
+
+    region = ip2region_query_string(zstr, NULL, NULL);
+    if (region == NULL) RETURN_THROWS();
+
+    /* Compatible with zoujingli/ip2region's global helper ip2region($ip, $method),
+     * but runs entirely in C on the persistent content-mode fast path. */
+    if (method != NULL &&
+        !zend_string_equals_literal_ci(method, "simple")) {
+        if (zend_string_equals_literal_ci(method, "search")) {
+            RETVAL_STRING(region);
+            free(region);
+            return;
+        }
+        if (zend_string_equals_literal_ci(method, "memory") ||
+            zend_string_equals_literal_ci(method, "binary") ||
+            zend_string_equals_literal_ci(method, "btree")) {
+            array_init(return_value);
+            add_assoc_long(return_value, "city_id", 0);
+            add_assoc_string(return_value, "region", region);
+            free(region);
+            return;
+        }
+    }
+    {
+        char *simple = ip2region_format_simple(region);
+        free(region);
+        if (simple == NULL) { RETURN_NULL(); }
+        RETVAL_STRING(simple);
+        free(simple);
+    }
+}
+
 PHP_FUNCTION(ip2region_version)
 {
     ZEND_PARSE_PARAMETERS_NONE();
@@ -1002,6 +1066,7 @@ static const zend_function_entry ip2region_class_methods[] = {
 };
 
 static const zend_function_entry ip2region_functions[] = {
+    PHP_FE(ip2region, arginfo_ip2region)
     PHP_FE(ip2region_version, arginfo_ip2region_version)
     PHP_FE(ip2region_simple, arginfo_ip2region_simple)
     PHP_FE(ip2region_search, arginfo_ip2region_search)
@@ -1032,6 +1097,8 @@ PHP_GINIT_FUNCTION(ip2region)
     ip2region_globals->dbs = NULL;
     ip2region_globals->db_count = 0;
     ip2region_globals->db_cap = 0;
+    ip2region_globals->func_idx[0] = -1;
+    ip2region_globals->func_idx[1] = -1;
 }
 
 PHP_GSHUTDOWN_FUNCTION(ip2region)
@@ -1047,6 +1114,8 @@ PHP_GSHUTDOWN_FUNCTION(ip2region)
     ip2region_globals->dbs = NULL;
     ip2region_globals->db_count = 0;
     ip2region_globals->db_cap = 0;
+    ip2region_globals->func_idx[0] = -1;
+    ip2region_globals->func_idx[1] = -1;
 }
 
 PHP_MINIT_FUNCTION(ip2region)
@@ -1087,7 +1156,7 @@ PHP_MINFO_FUNCTION(ip2region)
     php_info_print_table_row(2, "Version", IP2REGION_VERSION);
     php_info_print_table_row(2, "Upstream", "zoujingli/ip2region v3.0.12 (Apache-2.0)");
     php_info_print_table_row(2, "XDB format", "lionsoul2014/ip2region XDB v3");
-    php_info_print_table_row(2, "Default policy", "file");
+    php_info_print_table_row(2, "Default policy", "file (new Ip2Region), content (procedural API)");
     {
         char cwd[2048] = {0};
         char data_dir[2048];

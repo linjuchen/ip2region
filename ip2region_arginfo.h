@@ -1,5 +1,10 @@
 /* arginfo for ip2region 1.0.0 - include AFTER all ZEND_METHOD definitions */
 
+ZEND_BEGIN_ARG_INFO_EX(arginfo_ip2region, 0, 0, 1)
+	ZEND_ARG_INFO(0, ip)
+	ZEND_ARG_INFO(0, method)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_ip2region_version, 0, 0, IS_STRING, 0)
 ZEND_END_ARG_INFO()
 
