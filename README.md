@@ -90,7 +90,7 @@ print_r(ip2regionDown('v6'));  // 下载 ip2region_v6.xdb（约 36MB）
 
 返回数组：`version`（`v4`/`v6`）、`file`（目标绝对路径）、`url`（下载地址）、`size`（字节数）、`downloaded`（本次是否实际下载）。依赖 `allow_url_fopen` 与 `openssl`；下载完成后会校验 XDB 文件头（非法内容抛 `RuntimeException`），非法版本抛 `InvalidArgumentException`。
 
-可通过环境变量覆盖下载地址：`IP2REGION_DOWNLOAD_BASE`（镜像前缀，默认 `https://github.com/linjuchen/ip2region/releases/download`）与 `IP2REGION_RELEASE_TAG`（默认 `v1.0.0`）。
+可通过环境变量覆盖下载地址：`IP2REGION_DOWNLOAD_BASE`（镜像前缀，默认 `https://github.com/linjuchen/ip2region/releases/download`）与 `IP2REGION_RELEASE_TAG`（默认 `v1.1.0`）。
 
 ## 零配置设计
 
@@ -142,7 +142,7 @@ RUN cd /tmp/ip2region \
  && make install \
  && docker-php-ext-enable ip2region \
  && mkdir -p /app/data \
- && curl -fL https://github.com/linjuchen/ip2region/releases/download/v1.0.0/ip2region_v4.xdb -o /app/data/ip2region_v4.xdb
+ && curl -fL https://github.com/linjuchen/ip2region/releases/download/v1.1.0/ip2region_v4.xdb -o /app/data/ip2region_v4.xdb
 WORKDIR /app
 ```
 

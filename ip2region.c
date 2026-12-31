@@ -1136,7 +1136,7 @@ PHP_FUNCTION(ip2region_load_header)
 /* ------------------------------------------------------------------------- */
 
 #define IP2REGION_DOWNLOAD_BASE_DEFAULT "https://github.com/linjuchen/ip2region/releases/download"
-#define IP2REGION_RELEASE_TAG_DEFAULT   "v1.0.0"
+#define IP2REGION_RELEASE_TAG_DEFAULT   "v1.1.0"
 
 static char *ip2region_getenv_buf(const char *name, char *buf, size_t cap)
 {

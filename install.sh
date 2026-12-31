@@ -4,7 +4,7 @@
 set -euo pipefail
 
 REPO="linjuchen/ip2region"
-RELEASE_TAG="${IP2REGION_RELEASE_TAG:-v1.0.0}"
+RELEASE_TAG="${IP2REGION_RELEASE_TAG:-v1.1.0}"
 RELEASE_BASE="https://github.com/${REPO}/releases/download/${RELEASE_TAG}"
 
 START_DIR="$PWD"

@@ -5,7 +5,7 @@ cd /d "%~dp0"
 set "SRC_DIR=%CD%"
 
 set "REPO=linjuchen/ip2region"
-if "%IP2REGION_RELEASE_TAG%"=="" set "IP2REGION_RELEASE_TAG=v1.0.0"
+if "%IP2REGION_RELEASE_TAG%"=="" set "IP2REGION_RELEASE_TAG=v1.1.0"
 set "RELEASE_BASE=https://github.com/%REPO%/releases/download/%IP2REGION_RELEASE_TAG%"
 
 where php >nul 2>nul || (echo ERROR: php not found in PATH & exit /b 1)
