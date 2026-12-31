@@ -1,4 +1,4 @@
-/* arginfo for ip2region 1.0.0 - include AFTER all ZEND_METHOD definitions */
+/* arginfo for ip2region 1.1.0 - include AFTER all ZEND_METHOD definitions */
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_ip2region, 0, 0, 1)
 	ZEND_ARG_INFO(0, ip)
@@ -80,6 +80,12 @@ ZEND_END_ARG_INFO()
 ZEND_BEGIN_ARG_INFO_EX(arginfo_ip2region_no_args_void, 0, 0, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_ip2region_down, 0, 0, IS_ARRAY, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, version, IS_STRING, 0, "\"v4\"")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, targetDir, IS_STRING, 1, "null")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, force, _IS_BOOL, 0, "false")
+ZEND_END_ARG_INFO()
+
 #define arginfo_class_Ip2Region___construct       arginfo_ip2region_ctor
 #define arginfo_class_Ip2Region___destruct        arginfo_ip2region_no_args_void
 #define arginfo_class_Ip2Region_simple            arginfo_ip2region_simple
@@ -101,3 +107,4 @@ ZEND_END_ARG_INFO()
 #define arginfo_class_Ip2Region_isUsingCustomDb   arginfo_ip2region_no_args_array
 #define arginfo_class_Ip2Region_isIPv4Supported   arginfo_ip2region_no_args_bool
 #define arginfo_class_Ip2Region_isIPv6Supported   arginfo_ip2region_no_args_bool
+#define arginfo_class_Ip2Region_down              arginfo_ip2region_down

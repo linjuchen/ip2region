@@ -1,6 +1,6 @@
 {
     "name": "linjuchen/ip2region",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "PHP C extension for zoujingli/ip2region XDB v3 IPv4/IPv6 geolocation lookup",
     "type": "php-ext",
     "license": "Apache-2.0",

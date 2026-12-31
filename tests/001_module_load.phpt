@@ -13,7 +13,7 @@ $methods = [
     'binarySearch', 'btreeSearch', 'searchIPv6', 'searchByBytes',
     'getIpInfo', 'batchSearch', 'getProtocolVersion', 'getStats',
     'getIOCount', 'getMemoryUsage', 'getDatabaseInfo', 'getCustomDbInfo',
-    'setCustomDbPaths', 'isUsingCustomDb', 'isIPv4Supported', 'isIPv6Supported',
+    'setCustomDbPaths', 'isUsingCustomDb', 'isIPv4Supported', 'isIPv6Supported', 'down',
 ];
 sort($methods);
 $actual = get_class_methods('Ip2Region');
@@ -26,7 +26,7 @@ $functions = [
     'ip2region_search_by_bytes', 'ip2region_search_ipv6',
     'ip2region_is_ipv4', 'ip2region_is_ipv6', 'ip2region_get_ip_version',
     'ip2region_parse_ip', 'ip2region_ip_to_string', 'ip2region_verify',
-    'ip2region_load_header',
+    'ip2region_load_header', 'ip2regionDown', 'ip2region_down',
 ];
 $missing = [];
 foreach ($functions as $fn) {
@@ -37,9 +37,9 @@ var_dump(ip2region_version());
 ?>
 --EXPECT--
 bool(true)
-string(5) "1.0.0"
+string(5) "1.1.0"
 bool(true)
 bool(true)
 array(0) {
 }
-string(5) "1.0.0"
+string(5) "1.1.0"

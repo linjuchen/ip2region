@@ -10,12 +10,15 @@
 
 #include "php.h"
 #include "php_ini.h"
+#include "main/php_streams.h"
+#include "ext/standard/basic_functions.h"
 #include "ext/standard/info.h"
 #include "ext/spl/spl_exceptions.h"
 #include "Zend/zend_exceptions.h"
 #include "php_ip2region.h"
 #include "ip2region_xdb.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -81,6 +84,80 @@ static void ip2region_ensure_data_dir(void)
     }
 #else
     (void)mkdir(data_dir, 0777);
+#endif
+}
+
+/* UTF-8 path helpers used by the XDB downloader. */
+static int ip2region_mkdir_utf8(const char *path)
+{
+#if defined(_WIN32)
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+    wchar_t *wpath;
+    int ok;
+    int j;
+    if (wlen <= 0) return 0;
+    wpath = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
+    if (wpath == NULL) return 0;
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, wlen);
+    for (j = 0; j < wlen; j++) {
+        if (wpath[j] == L'/') wpath[j] = L'\\';
+    }
+    ok = (_wmkdir(wpath) == 0 || errno == EEXIST);
+    free(wpath);
+    return ok;
+#else
+    return (mkdir(path, 0777) == 0 || errno == EEXIST);
+#endif
+}
+
+static int ip2region_unlink_utf8(const char *path)
+{
+#if defined(_WIN32)
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+    wchar_t *wpath;
+    int ok;
+    int j;
+    if (wlen <= 0) return 0;
+    wpath = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
+    if (wpath == NULL) return 0;
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, wlen);
+    for (j = 0; j < wlen; j++) {
+        if (wpath[j] == L'/') wpath[j] = L'\\';
+    }
+    ok = (_wunlink(wpath) == 0);
+    free(wpath);
+    return ok;
+#else
+    return (unlink(path) == 0);
+#endif
+}
+
+static int ip2region_rename_utf8(const char *from, const char *to)
+{
+#if defined(_WIN32)
+    int wlen_from = MultiByteToWideChar(CP_UTF8, 0, from, -1, NULL, 0);
+    int wlen_to = MultiByteToWideChar(CP_UTF8, 0, to, -1, NULL, 0);
+    wchar_t *wfrom, *wto;
+    int ok;
+    int j;
+    if (wlen_from <= 0 || wlen_to <= 0) return 0;
+    wfrom = (wchar_t *)malloc((size_t)wlen_from * sizeof(wchar_t));
+    wto = (wchar_t *)malloc((size_t)wlen_to * sizeof(wchar_t));
+    if (wfrom == NULL || wto == NULL) {
+        free(wfrom);
+        free(wto);
+        return 0;
+    }
+    MultiByteToWideChar(CP_UTF8, 0, from, -1, wfrom, wlen_from);
+    MultiByteToWideChar(CP_UTF8, 0, to, -1, wto, wlen_to);
+    for (j = 0; j < wlen_from; j++) { if (wfrom[j] == L'/') wfrom[j] = L'\\'; }
+    for (j = 0; j < wlen_to; j++)   { if (wto[j] == L'/')   wto[j] = L'\\'; }
+    ok = (_wrename(wfrom, wto) == 0);
+    free(wfrom);
+    free(wto);
+    return ok;
+#else
+    return (rename(from, to) == 0);
 #endif
 }
 
@@ -224,6 +301,26 @@ static ip2region_db *ip2region_acquire_db(int version, const char *custom,
     arr[IP2REGION_G(db_count)++] = *db;
     pefree(db, 1);
     return &arr[IP2REGION_G(db_count) - 1];
+}
+
+/* Refresh any cached DB handles for a replaced XDB file, keeping array slots
+ * stable so cached_idx / func_idx remain valid. */
+static void ip2region_cache_refresh(const char *path)
+{
+    ip2region_db *arr = (ip2region_db *)IP2REGION_G(dbs);
+    int i;
+    for (i = 0; i < IP2REGION_G(db_count); i++) {
+        if (arr[i].path != NULL && !strcmp(arr[i].path, path)) {
+            int ver = arr[i].ip_version;
+            int pol = arr[i].policy;
+            char *saved = strdup(arr[i].path);
+            ip2region_db_close(&arr[i]);
+            if (saved != NULL) {
+                (void)ip2region_db_open(&arr[i], saved, ver, pol);
+                free(saved);
+            }
+        }
+    }
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1035,6 +1132,239 @@ PHP_FUNCTION(ip2region_load_header)
 }
 
 /* ------------------------------------------------------------------------- */
+/* XDB downloader: ip2regionDown('v4'|'v6') / ip2region_down / Ip2Region::down */
+/* ------------------------------------------------------------------------- */
+
+#define IP2REGION_DOWNLOAD_BASE_DEFAULT "https://github.com/linjuchen/ip2region/releases/download"
+#define IP2REGION_RELEASE_TAG_DEFAULT   "v1.0.0"
+
+static char *ip2region_getenv_buf(const char *name, char *buf, size_t cap)
+{
+    zend_string *s = php_getenv(name, strlen(name));
+    if (s == NULL) return NULL;
+    if (ZSTR_LEN(s) >= cap) {
+        zend_string_release(s);
+        return NULL;
+    }
+    memcpy(buf, ZSTR_VAL(s), ZSTR_LEN(s) + 1);
+    zend_string_release(s);
+    return buf;
+}
+
+static int ip2region_download_version(zend_string *zstr, char ver_out[4])
+{
+    const char *s = ZSTR_VAL(zstr);
+    size_t len = ZSTR_LEN(zstr);
+    char buf[16];
+
+    if (len == 0 || len >= sizeof(buf)) return 0;
+    memcpy(buf, s, len);
+    buf[len] = '\0';
+    if (!strcasecmp(buf, "v4") || !strcasecmp(buf, "4") || !strcasecmp(buf, "ipv4")) {
+        strcpy(ver_out, "v4");
+        return 4;
+    }
+    if (!strcasecmp(buf, "v6") || !strcasecmp(buf, "6") || !strcasecmp(buf, "ipv6")) {
+        strcpy(ver_out, "v6");
+        return 6;
+    }
+    return 0;
+}
+
+static void ip2region_download_common(INTERNAL_FUNCTION_PARAMETERS)
+{
+    zend_string *version = NULL;
+    zend_string *target_dir = NULL;
+    zend_bool force = 0;
+    char ver[4] = "v4";
+    char filename[64];
+    char dir[2048];
+    char dest[2200];
+    char tmp[2210];
+    char url[1024] = {0};
+    const char *base, *tag;
+    char env_base[1024], env_tag[64];
+    size_t base_len;
+    zend_long existing_size = 0, existing_mtime = 0;
+    zend_bool downloaded = 0;
+    zend_long total = 0;
+    php_stream *src = NULL, *dst = NULL;
+    php_stream_context *ctx = NULL;
+    zval opt;
+    char buf[65536];
+    ssize_t n;
+    char *verify_err;
+
+    ZEND_PARSE_PARAMETERS_START(0, 3)
+        Z_PARAM_OPTIONAL
+        Z_PARAM_STR(version)
+        Z_PARAM_STR(target_dir)
+        Z_PARAM_BOOL(force)
+    ZEND_PARSE_PARAMETERS_END();
+
+    if (version != NULL && !ip2region_download_version(version, ver)) {
+        zend_throw_exception_ex(spl_ce_InvalidArgumentException, 0,
+            "ip2region: invalid version '%s'; expected 'v4' or 'v6'", ZSTR_VAL(version));
+        RETURN_THROWS();
+    }
+    snprintf(filename, sizeof(filename), "ip2region_%s.xdb", ver);
+
+    if (target_dir != NULL) {
+        if (ZSTR_LEN(target_dir) == 0 || ZSTR_LEN(target_dir) >= sizeof(dir)) {
+            zend_throw_exception(spl_ce_InvalidArgumentException,
+                "ip2region: targetDir is empty or too long", 0);
+            RETURN_THROWS();
+        }
+        memcpy(dir, ZSTR_VAL(target_dir), ZSTR_LEN(target_dir));
+        dir[ZSTR_LEN(target_dir)] = '\0';
+        (void)ip2region_mkdir_utf8(dir);
+    } else {
+        char cwd[2048];
+        if (ip2region_current_dir_utf8(cwd, sizeof(cwd)) == NULL ||
+            snprintf(dir, sizeof(dir), "%s/data", cwd) >= (int)sizeof(dir)) {
+            zend_throw_exception(spl_ce_RuntimeException,
+                "ip2region: cannot resolve current working directory", 0);
+            RETURN_THROWS();
+        }
+        (void)ip2region_mkdir_utf8(dir);
+    }
+
+    base_len = strlen(dir);
+    while (base_len > 1 && (dir[base_len - 1] == '/' || dir[base_len - 1] == '\\')) {
+        dir[--base_len] = '\0';
+    }
+    if (snprintf(dest, sizeof(dest), "%s/%s", dir, filename) >= (int)sizeof(dest)) {
+        zend_throw_exception(spl_ce_RuntimeException, "ip2region: target path too long", 0);
+        RETURN_THROWS();
+    }
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", dest) >= (int)sizeof(tmp)) {
+        zend_throw_exception(spl_ce_RuntimeException, "ip2region: temporary path too long", 0);
+        RETURN_THROWS();
+    }
+
+    base = ip2region_getenv_buf("IP2REGION_DOWNLOAD_BASE", env_base, sizeof(env_base));
+    if (base == NULL || base[0] == '\0') base = IP2REGION_DOWNLOAD_BASE_DEFAULT;
+    tag = ip2region_getenv_buf("IP2REGION_RELEASE_TAG", env_tag, sizeof(env_tag));
+    if (tag == NULL || tag[0] == '\0') tag = IP2REGION_RELEASE_TAG_DEFAULT;
+    {
+        size_t blen = strlen(base);
+        while (blen > 0 && base[blen - 1] == '/') blen--;
+        if (snprintf(url, sizeof(url), "%.*s/%s/%s", (int)blen, base, tag, filename)
+            >= (int)sizeof(url)) {
+            zend_throw_exception(spl_ce_RuntimeException, "ip2region: download URL too long", 0);
+            RETURN_THROWS();
+        }
+    }
+
+    if (!force && ip2region_stat_utf8(dest, &existing_size, &existing_mtime) && existing_size > 0) {
+        total = existing_size;
+    } else {
+        ctx = php_stream_context_alloc();
+        if (ctx == NULL) {
+            zend_throw_exception(spl_ce_RuntimeException, "ip2region: out of memory", 0);
+            RETURN_THROWS();
+        }
+        ZVAL_LONG(&opt, 1);
+        php_stream_context_set_option(ctx, "http", "follow_location", &opt);
+        ZVAL_LONG(&opt, 60);
+        php_stream_context_set_option(ctx, "http", "timeout", &opt);
+        ZVAL_STRING(&opt, "php-ip2region/" IP2REGION_VERSION);
+        php_stream_context_set_option(ctx, "http", "user_agent", &opt);
+        zval_ptr_dtor(&opt);
+
+        src = php_stream_open_wrapper_ex(url, "rb", 0, NULL, ctx);
+        if (src == NULL) {
+            zend_throw_exception_ex(spl_ce_RuntimeException, 0,
+                "ip2region: failed to download '%s' (check allow_url_fopen / openssl / network)", url);
+            RETURN_THROWS();
+        }
+        {
+            zval *code = php_stream_context_get_option(ctx, "http", "response_code");
+            if (code != NULL && Z_TYPE_P(code) == IS_LONG && Z_LVAL_P(code) >= 400) {
+                long http_code = Z_LVAL_P(code);
+                php_stream_close(src);
+                zend_throw_exception_ex(spl_ce_RuntimeException, 0,
+                    "ip2region: download '%s' returned HTTP %ld", url, http_code);
+                RETURN_THROWS();
+            }
+        }
+
+        dst = php_stream_open_wrapper_ex(tmp, "wb", 0, NULL, NULL);
+        if (dst == NULL) {
+            php_stream_close(src);
+            (void)ip2region_unlink_utf8(tmp);
+            zend_throw_exception_ex(spl_ce_RuntimeException, 0,
+                "ip2region: cannot create '%s'", tmp);
+            RETURN_THROWS();
+        }
+
+        while ((n = php_stream_read(src, buf, sizeof(buf))) > 0) {
+            if (php_stream_write(dst, buf, (size_t)n) != n) {
+                php_stream_close(src);
+                php_stream_close(dst);
+                (void)ip2region_unlink_utf8(tmp);
+                zend_throw_exception_ex(spl_ce_RuntimeException, 0,
+                    "ip2region: failed while writing '%s'", tmp);
+                RETURN_THROWS();
+            }
+            total += (zend_long)n;
+        }
+        php_stream_close(src);
+        php_stream_close(dst);
+        src = NULL;
+        dst = NULL;
+
+        if (total < 8192) {
+            (void)ip2region_unlink_utf8(tmp);
+            zend_throw_exception_ex(spl_ce_RuntimeException, 0,
+                "ip2region: downloaded '%s' is unexpectedly small (%ld bytes)", url, total);
+            RETURN_THROWS();
+        }
+        verify_err = ip2region_verify_file(tmp);
+        if (verify_err != NULL) {
+            zend_throw_exception_ex(spl_ce_RuntimeException, 0,
+                "ip2region: downloaded '%s' is not a valid XDB (%s)", url, verify_err);
+            free(verify_err);
+            (void)ip2region_unlink_utf8(tmp);
+            RETURN_THROWS();
+        }
+        if (force) {
+            (void)ip2region_unlink_utf8(dest);
+        }
+        if (!ip2region_rename_utf8(tmp, dest)) {
+            (void)ip2region_unlink_utf8(tmp);
+            zend_throw_exception_ex(spl_ce_RuntimeException, 0,
+                "ip2region: cannot move '%s' to '%s'", tmp, dest);
+            RETURN_THROWS();
+        }
+        ip2region_cache_refresh(dest);
+        downloaded = 1;
+    }
+
+    array_init(return_value);
+    add_assoc_string(return_value, "version", ver);
+    add_assoc_string(return_value, "file", dest);
+    add_assoc_string(return_value, "url", url[0] ? url : "");
+    add_assoc_long(return_value, "size", total);
+    add_assoc_bool(return_value, "downloaded", downloaded);
+}
+
+PHP_FUNCTION(ip2regionDown)
+{
+    ip2region_download_common(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
+PHP_FUNCTION(ip2region_down)
+{
+    ip2region_download_common(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
+ZEND_METHOD(Ip2Region, down)
+{
+    ip2region_download_common(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
+/* ------------------------------------------------------------------------- */
 /* arginfo & function tables                                                  */
 /* ------------------------------------------------------------------------- */
 
@@ -1062,6 +1392,7 @@ static const zend_function_entry ip2region_class_methods[] = {
     ZEND_ME(Ip2Region, isUsingCustomDb, arginfo_class_Ip2Region_isUsingCustomDb, ZEND_ACC_PUBLIC)
     ZEND_ME(Ip2Region, isIPv4Supported, arginfo_class_Ip2Region_isIPv4Supported, ZEND_ACC_PUBLIC)
     ZEND_ME(Ip2Region, isIPv6Supported, arginfo_class_Ip2Region_isIPv6Supported, ZEND_ACC_PUBLIC)
+    ZEND_ME(Ip2Region, down, arginfo_class_Ip2Region_down, ZEND_ACC_PUBLIC | ZEND_ACC_STATIC)
     PHP_FE_END
 };
 
@@ -1082,6 +1413,8 @@ static const zend_function_entry ip2region_functions[] = {
     PHP_FE(ip2region_ip_to_string, arginfo_ip2region_ip_to_string)
     PHP_FE(ip2region_verify, arginfo_ip2region_verify)
     PHP_FE(ip2region_load_header, arginfo_ip2region_load_header)
+    PHP_FE(ip2regionDown, arginfo_ip2region_down)
+    PHP_FE(ip2region_down, arginfo_ip2region_down)
     PHP_FE_END
 };
 

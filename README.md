@@ -5,7 +5,7 @@
 将 Packagist [`zoujingli/ip2region` v3.0.12](https://packagist.org/packages/zoujingli/ip2region)（底层为 `lionsoul2014/ip2region` XDB v3 格式）改写为纯 C PHP 扩展。不依赖 Composer autoload，直接在 C 层解析 XDB 向量索引，支持 IPv4 / IPv6、三种缓存策略与上游全部查询/工具 API。
 
 - 扩展名：`ip2region`（默认启用，无需 `--enable-ip2region`）
-- 版本：`1.0.0`
+- 版本：`1.1.0`
 - 协议：Apache-2.0（上游同源，详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)）
 - PHP 要求：`>= 8.0`（NTS / ZTS 均支持）
 - 仓库：<https://github.com/linjuchen/ip2region>
@@ -46,6 +46,8 @@ $o->setCustomDbPaths(?string $v4Path = null, ?string $v6Path = null): void;
 $o->isUsingCustomDb(): array;
 $o->isIPv4Supported(): bool;
 $o->isIPv6Supported(): bool;
+
+Ip2Region::down(string $version = 'v4', ?string $targetDir = null, bool $force = false): array; // 静态方法，下载 XDB
 ```
 
 ### 过程函数
@@ -69,9 +71,26 @@ ip2region_parse_ip(string $ip): ?string          // 二进制 IP 字节
 ip2region_ip_to_string(string $ipBytes): string
 ip2region_verify(string $dbFile): ?string        // null=有效，否则返回错误原因
 ip2region_load_header(string $dbFile): ?array
+ip2regionDown(string $version = 'v4', ?string $targetDir = null, bool $force = false): array  // 下载 XDB（别名 ip2region_down）
+ip2region_down(string $version = 'v4', ?string $targetDir = null, bool $force = false): array
 ```
 
 常量：`IP2REGION_VERSION`。
+
+### 运行时下载 XDB 数据（v1.1.0+）
+
+在 PHP 中直接下载对应版本的 XDB 到 `<当前工作目录>/data/`（或指定 `$targetDir`）：
+
+```php
+print_r(ip2regionDown('v4'));  // 下载 ip2region_v4.xdb（约 11MB）
+print_r(ip2regionDown('v6'));  // 下载 ip2region_v6.xdb（约 36MB）
+// 等价写法：ip2region_down('v4')、Ip2Region::down('v4')
+// 参数 'v4'/'4'/'ipv4'、'v6'/'6'/'ipv6' 均可；文件已存在时跳过下载，$force=true 覆盖并刷新已缓存句柄
+```
+
+返回数组：`version`（`v4`/`v6`）、`file`（目标绝对路径）、`url`（下载地址）、`size`（字节数）、`downloaded`（本次是否实际下载）。依赖 `allow_url_fopen` 与 `openssl`；下载完成后会校验 XDB 文件头（非法内容抛 `RuntimeException`），非法版本抛 `InvalidArgumentException`。
+
+可通过环境变量覆盖下载地址：`IP2REGION_DOWNLOAD_BASE`（镜像前缀，默认 `https://github.com/linjuchen/ip2region/releases/download`）与 `IP2REGION_RELEASE_TAG`（默认 `v1.0.0`）。
 
 ## 零配置设计
 

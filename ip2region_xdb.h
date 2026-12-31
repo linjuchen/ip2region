@@ -14,7 +14,7 @@
 /* Open a UTF-8 encoded path on all platforms (uses _wfopen on Windows). */
 FILE *ip2region_fopen(const char *path, const char *mode);
 
-#define IP2REGION_VERSION          "1.0.0"
+#define IP2REGION_VERSION          "1.1.0"
 #define IP2REGION_HEADER_LEN       256
 #define IP2REGION_VECTOR_COLS      256
 #define IP2REGION_VECTOR_SIZE      8

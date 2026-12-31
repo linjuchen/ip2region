@@ -45,6 +45,8 @@ final class Ip2Region
     public function isIPv4Supported(): bool {}
 
     public function isIPv6Supported(): bool {}
+
+    public static function down(string $version = "v4", ?string $targetDir = null, bool $force = false): array {}
 }
 
 function ip2region(string $ip, string $method = "simple"): string|array|null {}
@@ -79,4 +81,8 @@ function ip2region_verify(string $dbFile): ?string {}
 
 function ip2region_load_header(string $dbFile): ?array {}
 
-const IP2REGION_VERSION = "1.0.0";
+function ip2regionDown(string $version = "v4", ?string $targetDir = null, bool $force = false): array {}
+
+function ip2region_down(string $version = "v4", ?string $targetDir = null, bool $force = false): array {}
+
+const IP2REGION_VERSION = "1.1.0";

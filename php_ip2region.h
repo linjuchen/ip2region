@@ -8,7 +8,7 @@ extern zend_module_entry ip2region_module_entry;
 #define phpext_ip2region_ptr &ip2region_module_entry
 
 #define PHP_IP2REGION_EXTNAME  "ip2region"
-#define PHP_IP2REGION_VERSION  "1.0.0"
+#define PHP_IP2REGION_VERSION  "1.1.0"
 
 #ifdef PHP_WIN32
 # define PHP_IP2REGION_API __declspec(dllexport)
@@ -43,6 +43,8 @@ PHP_FUNCTION(ip2region_parse_ip);
 PHP_FUNCTION(ip2region_ip_to_string);
 PHP_FUNCTION(ip2region_verify);
 PHP_FUNCTION(ip2region_load_header);
+PHP_FUNCTION(ip2regionDown);
+PHP_FUNCTION(ip2region_down);
 
 ZEND_BEGIN_MODULE_GLOBALS(ip2region)
     void *dbs;              /* ip2region_db* dynamic array (persistent) */
